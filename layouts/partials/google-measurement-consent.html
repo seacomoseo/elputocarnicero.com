@@ -1,0 +1,102 @@
+{{- with site.Params.ga4 -}}
+<script>
+  window.dataLayer = window.dataLayer || []
+  let measurementEnabled = false
+  function gtag(command) {
+    if (command !== 'event' || measurementEnabled) window.dataLayer.push(arguments)
+  }
+
+  ;(() => {
+    const tagId = {{ . | jsonify | safeJS }}
+    const preference = 'google-measurement-consent-v1'
+    const denied = {
+      analytics_storage: 'denied',
+      ad_storage: 'denied',
+      ad_user_data: 'denied',
+      ad_personalization: 'denied',
+    }
+    const disableKey = 'ga-disable-' + tagId
+    let loaded = false
+
+    gtag('consent', 'default', denied)
+    gtag('set', 'ads_data_redaction', true)
+    gtag('set', 'allow_google_signals', false)
+    gtag('set', 'allow_ad_personalization_signals', false)
+    window[disableKey] = true
+
+    function read(key) {
+      try { return localStorage.getItem(key) } catch { return null }
+    }
+
+    function removeCookies(pattern) {
+      const host = location.hostname
+      for (const entry of document.cookie.split(';')) {
+        const name = entry.split('=')[0].trim()
+        if (!pattern.test(name)) continue
+        for (const domain of ['', '; Domain=' + host, '; Domain=' + host.replace(/^www\./, '')]) {
+          document.cookie = name + '=; Max-Age=0; Path=/' + domain
+        }
+      }
+    }
+
+    function update() {
+      const hasChoice = read(preference) === '1'
+      const analytics = hasChoice && /^(?:true|[1-9][0-9]*)$/.test(read('controlcookieanalytics') || '')
+      const ads = hasChoice && /^(?:true|[1-9][0-9]*)$/.test(read('controlcookieads_measurement') || '')
+      measurementEnabled = analytics || ads
+      if (measurementEnabled) window[disableKey] = false
+      gtag('consent', 'update', {
+        analytics_storage: analytics ? 'granted' : 'denied',
+        ad_storage: ads ? 'granted' : 'denied',
+        ad_user_data: ads ? 'granted' : 'denied',
+        ad_personalization: 'denied',
+      })
+      window[disableKey] = !measurementEnabled
+
+      if (!analytics) removeCookies(/^_ga(?:_|$)/)
+      if (!ads) removeCookies(/^_gcl(?:_|$)/)
+      if (!measurementEnabled || loaded) return
+      loaded = true
+      gtag('js', new Date())
+      gtag('config', tagId)
+      const script = document.createElement('script')
+      script.async = true
+      script.src = 'https://www.googletagmanager.com/gtag/js?id=' + encodeURIComponent(tagId)
+      document.head.appendChild(script)
+    }
+
+    // The old banner never asked for ad measurement. Ask again once and
+    // preserve any unrelated preference, such as media.
+    if (read(preference) !== '1') {
+      try {
+        localStorage.removeItem('controlcookie')
+        localStorage.removeItem('controlcookieanalytics')
+        localStorage.removeItem('controlcookieads_measurement')
+      } catch {}
+    }
+    update()
+
+    // Some SanSoul releases tick all options when cookie gating is off.
+    // Always reopen with the actual saved choices for Google measurement.
+    window.addEventListener('click', event => {
+      if (!event.target.closest('.cookies__toggle')) return
+      for (const type of ['analytics', 'ads_measurement']) {
+        const input = document.querySelector('.cookies input[value="' + type + '"]')
+        if (input) input.checked = /^(?:true|[1-9][0-9]*)$/.test(read('controlcookie' + type) || '')
+      }
+    })
+
+    document.addEventListener('click', event => {
+      if (!event.target.closest('.cookies .cookies__btn')) return
+      const previous = read('controlcookie')
+      // SanSoul persists the choices in its delegated click handler.
+      setTimeout(() => {
+        const saved = read('controlcookie')
+        if (!saved || saved === previous) return
+        try { localStorage.setItem(preference, '1') } catch { return }
+        update()
+      }, 0)
+    }, true)
+  })()
+</script>
+{{- end -}}
